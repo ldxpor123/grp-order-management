@@ -228,6 +228,10 @@ const PAYNOW_QR_URL  = "pn_qr.jpg";           // image file next to index.html
   .rc-group.paidwait { margin-top: 18px; }
   .rc-group.paidwait .rc-head { color: var(--pd-ink); }
   .rc-paid { color: var(--pd-ink); font-weight: 600; font-size: 13px; }
+  .rc-credit .rc-amt { color: var(--cr-ink); }
+  .rc-crhead { margin-top: 12px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--cr-ink); }
+  .rc-sub.rc-mini { padding: 4px 0 0; font-size: 12.5px; }
+  .rc-sub.rc-mini b { font-weight: 500; }
   .rc-ready .rc-meta { color: var(--s-ready); font-weight: 600; }
   .rc-head { flex-wrap: wrap; gap: 2px 12px; }
   .rc-hint { font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink-soft); }
@@ -738,7 +742,7 @@ const PAYNOW_QR_URL  = "pn_qr.jpg";           // image file next to index.html
       } else if (!parts.some((e) => e.kind === "ship") && j != null && parts[0].amt != null) bits.splice(1, 0, jpy(j));
       const onlyYen = parts.length === 1 && parts[0].amt == null;
       const shown = onlyYen ? (j != null ? `${jpy(j)}<small>not in total</small>` : "–") : sgd(lineAmt({ parts }));
-      return `<div class="rc-line">
+      return `<div class="rc-line${parts[0].status === "CREDIT" ? " rc-credit" : ""}">
           <div class="rc-name">${esc(r.item)}${bits.length ? `<div class="rc-meta">${esc(bits.join(" · "))}</div>` : ""}${sub}</div>
           <div class="rc-amt">${shown}</div>
         </div>`;
@@ -749,21 +753,41 @@ const PAYNOW_QR_URL  = "pn_qr.jpg";           // image file next to index.html
         ${list.map(line).join("")}
         <div class="rc-sub"><span>Subtotal</span><b>${sgd(sum(list))}</b></div>
       </div>`;
-    // Split what's owed by whether the friend already has the item.
-    const collectedOwe = toPay.filter((l) => stageOf(l.r) === "COLLECTED");
-    const waitingOwe = toPay.filter((l) => stageOf(l.r) && stageOf(l.r) !== "COLLECTED");
-    const otherOwe = toPay.filter((l) => !stageOf(l.r));
-    const owedGroups = [collectedOwe, waitingOwe, otherOwe].filter((g) => g.length);
-    const n = (list) => `${list.length} item${list.length === 1 ? "" : "s"}`;
+    // Split what's owed by whether the friend already has the item. A credit with a Stage is
+    // taken off inside the matching group; credits with no Stage stay under "DX owes you".
+    const isCollected = (l) => stageOf(l.r) === "COLLECTED";
+    const isWaiting = (l) => stageOf(l.r) && stageOf(l.r) !== "COLLECTED";
+    const sets = [
+      { title: "Collected · not paid yet", hint: "you already have these", cls: "owe",
+        owed: toPay.filter(isCollected), cr: credits.filter(isCollected) },
+      { title: "Not collected yet · not paid", hint: "pay before or when you collect", cls: "owe-wait",
+        owed: toPay.filter(isWaiting), cr: credits.filter(isWaiting) },
+      { title: "Other charges", hint: "", cls: "owe", owed: toPay.filter((l) => !stageOf(l.r)), cr: [] },
+    ].filter((g) => g.owed.length || g.cr.length);
+    const looseCredits = credits.filter((l) => !stageOf(l.r));
+    const plural = (k, word) => `${k} ${word}${k === 1 ? "" : "s"}`;
+    const netGroup = (g) => {
+      const counts = [g.owed.length ? plural(g.owed.length, "item") : "", g.cr.length ? plural(g.cr.length, "credit") : ""]
+        .filter(Boolean).join(" + ");
+      const foot = g.cr.length && g.owed.length
+        ? `<div class="rc-sub rc-mini"><span>You owe</span><b>${sgd(sum(g.owed))}</b></div>
+           <div class="rc-sub rc-mini"><span>DX owes you</span><b>${sgd(sum(g.cr))}</b></div>` : "";
+      return `<div class="rc-group ${g.cls}">
+        <div class="rc-head"><span>${g.title}</span><span class="rc-hint">${[counts, g.hint].filter(Boolean).join(" · ")}</span></div>
+        ${g.owed.map(line).join("")}
+        ${g.cr.length ? `<div class="rc-crhead">Taken off · DX owes you</div>${g.cr.map(line).join("")}` : ""}
+        ${foot}
+        <div class="rc-sub"><span>Subtotal</span><b>${sgd(sum(g.owed) + sum(g.cr))}</b></div>
+      </div>`;
+    };
     let html = `<section data-sec="unpaid" data-only="1" class="receipt">
       <div class="sec-head"><h2>Unpaid</h2><span class="n">${toPay.length + credits.length}</span></div>`;
-    html += group("Collected · not paid yet", `${n(collectedOwe)} · you already have these`, collectedOwe, "owe");
-    html += group("Not collected yet · not paid", `${n(waitingOwe)} · pay before or when you collect`, waitingOwe, "owe-wait");
-    html += group("Other charges", n(otherOwe), otherOwe, "owe");
-    html += group("DX owes you", "taken off your total", credits, "credit");
-    if (owedGroups.length + (credits.length ? 1 : 0) > 1) {
-      html += `<div class="rc-calc">${owedGroups.map((g) => sgd(sum(g))).join(" <span>+</span> ")}${credits.length
-        ? ` <span>−</span> ${sgd(Math.abs(sum(credits)))}` : ""} <span>=</span> ${sgd(total)}</div>`;
+    html += sets.map(netGroup).join("");
+    html += group("DX owes you", "taken off your total", looseCredits, "credit");
+    if (sets.length + (looseCredits.length ? 1 : 0) > 1) {
+      const nets = sets.map((g) => sgd(Math.round((sum(g.owed) + sum(g.cr)) * 100) / 100));
+      html += `<div class="rc-calc">${nets.join(" <span>+</span> ")}${looseCredits.length
+        ? ` <span>−</span> ${sgd(Math.abs(sum(looseCredits)))}` : ""} <span>=</span> ${sgd(total)}</div>`;
     }
     html += `<div class="sec-total"><span>Still to pay</span><b>${sgd(total)}</b></div>${paidHtml}${laterHtml}</section>`;
     return html;
