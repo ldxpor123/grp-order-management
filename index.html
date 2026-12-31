@@ -293,6 +293,19 @@ const PAYNOW_QR_URL  = "pn_qr.jpg";           // image file next to index.html
   .ship svg { width: 15px; height: 15px; flex: none; color: var(--ink-soft); }
   .ship .lbl { color: var(--ink-soft); }
   .note { font-size: 13.5px; color: var(--ink-soft); margin-top: 3px; }
+  .il { list-style: none; margin: 6px 0 0; padding: 0; font-size: 13.5px; color: var(--ink-soft); line-height: 1.45; }
+  .il li { position: relative; padding-left: 14px; }
+  .il li + li { margin-top: 2px; }
+  .il li.gap { margin-top: 9px; }
+  .il li::before { content: ""; position: absolute; left: 3px; top: .62em; width: 4px; height: 4px; border-radius: 50%; background: var(--ink-faint); }
+  .il-wrap:not(.open) .il li.extra { display: none; }
+  .il-toggle { display: inline-flex; align-items: center; gap: 4px; margin: 6px 0 0 14px; padding: 0 0 1px; background: none; border: 0;
+    border-bottom: 1px dashed var(--ink-faint); font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; }
+  .il-toggle svg { width: 14px; height: 14px; transition: transform .15s; }
+  .il-wrap.open .il-toggle svg { transform: rotate(180deg); }
+  .il-toggle .c, .il-wrap.open .il-toggle .o { display: none; }
+  .il-wrap.open .il-toggle .c { display: inline; }
+
 
   footer { margin-top: 40px; font-size: 12px; color: var(--ink-faint); }
 
@@ -580,6 +593,30 @@ const PAYNOW_QR_URL  = "pn_qr.jpg";           // image file next to index.html
     return r.pay;
   }
 
+  // Note: one line per item when the cell has line breaks (blank line = new group).
+  // Long lists show the first few items and a button to expand.
+  const NOTE_SHOW = 4;
+  function noteBlock(note) {
+    const text = (note || "").replace(/\r\n?/g, "\n").trim();
+    if (!text) return "";
+    if (!text.includes("\n")) return `<div class="note">${esc(text)}</div>`;
+    const lines = [];
+    text.split(/\n\s*\n/).forEach((group, g) => {
+      group.split("\n").map((l) => l.trim().replace(/[,;、，]+$/, "").trim()).filter(Boolean)
+        .forEach((l, i) => lines.push({ text: l, gap: g > 0 && i === 0 }));
+    });
+    const long = lines.length > NOTE_SHOW + 1;
+    const li = (l, i) => {
+      const cls = [l.gap ? "gap" : "", long && i >= NOTE_SHOW ? "extra" : ""].join(" ").trim();
+      return `<li${cls ? ` class="${cls}"` : ""}>${esc(l.text)}</li>`;
+    };
+    const list = `<ul class="il">${lines.map(li).join("")}</ul>`;
+    if (!long) return list;
+    return `<div class="il-wrap">${list}
+      <button type="button" class="il-toggle" aria-expanded="false"><span class="o">Show all ${lines.length} items</span><span class="c">Show less</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></div>`;
+  }
+
   function itemRow(r, withTracker) {
     const qty = num(r.qty), s = num(r.sgd), j = num(r.jpy), rate = num(r.rate);
     const sp = withTracker ? shipPay(r) : null;     // 2nd payment, if this item has one
@@ -605,7 +642,7 @@ const PAYNOW_QR_URL  = "pn_qr.jpg";           // image file next to index.html
           <div class="row-title">${esc(r.item)}</div>
           ${payPill(overallPay(r, sp))}
         </div>
-        ${r.note ? `<div class="note">${esc(r.note)}</div>` : ""}
+        ${noteBlock(r.note)}
         ${meta.length ? `<div class="meta">${meta.join("")}</div>` : ""}
         ${withTracker ? tracker(r.stage) + `<div class="stage">${esc(stageText)}</div>` : ""}
         ${ship}
@@ -874,6 +911,12 @@ const PAYNOW_QR_URL  = "pn_qr.jpg";           // image file next to index.html
     label.textContent = "Copied!"; setTimeout(() => { label.textContent = old; }, 1400);
   }
   $("pay").addEventListener("click", openPay);
+  result.addEventListener("click", (e) => {
+    const t = e.target.closest(".il-toggle");
+    if (!t) return;
+    const w = t.closest(".il-wrap");
+    t.setAttribute("aria-expanded", String(w.classList.toggle("open")));
+  });
   $("pay-close").addEventListener("click", closePay);
   sheet.addEventListener("click", (e) => { if (e.target === sheet) closePay(); });   // tap outside to close
   sheet.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () =>

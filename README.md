@@ -72,7 +72,7 @@ You only edit the **Orders** tab, and mostly just two columns (both have dropdow
 | | `NO UPDATE` | Tracker stays grey ("No update yet") |
 | | *(blank)* | Money-only line. Shown under "Credits & adjustments" with no tracker |
 
-**Expected JP ship date** (column J) shows on the page as "Ships from Japan …"; **Note** (column K) is just what they ordered (members, sizes, variants). Leave either blank if there's nothing specific.
+**Expected JP ship date** (column J) shows on the page as "Ships from Japan …"; **Note** (column K) is just what they ordered (members, sizes, variants). Leave either blank if there's nothing specific. Put each item on its own line in Note (Alt+Enter / Ctrl+Enter, or tap return on phone) and the page shows a list; leave a blank line between groups. Lists longer than 5 show the first 4 with a "Show all" button.
 
 When a consolidation batch is sent off, set **Batch** (e.g. `Batch 4`) and move those rows' Stage along.
 For a new drop, add rows at the bottom: one row per person per item, the same as the existing ones.
