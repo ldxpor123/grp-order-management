@@ -224,6 +224,12 @@ const PAYNOW_QR_URL  = "pn_qr.jpg";           // image file next to index.html
     font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
   .rc-group.owe .rc-head { color: var(--np-ink); }
   .rc-group.credit .rc-head { color: var(--cr-ink); }
+  .rc-group.owe-wait .rc-head { color: var(--s-ordered); }
+  .rc-group.paidwait { margin-top: 18px; }
+  .rc-group.paidwait .rc-head { color: var(--pd-ink); }
+  .rc-paid { color: var(--pd-ink); font-weight: 600; font-size: 13px; }
+  .rc-ready .rc-meta { color: var(--s-ready); font-weight: 600; }
+  .rc-head { flex-wrap: wrap; gap: 2px 12px; }
   .rc-hint { font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink-soft); }
   .rc-line { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 9px 0;
     border-bottom: 1px dashed var(--line); }
@@ -677,15 +683,31 @@ const PAYNOW_QR_URL  = "pn_qr.jpg";           // image file next to index.html
                         "SHIPPING": "Shipping", "DELIVERED": "Delivered to DX", "READY FOR COLLECTION": "Ready for collection",
                         "COLLECTED": "Collected", "NO UPDATE": "No update yet" };
   // entries: [{ r, kind: "item" | "ship", amt, status }]; later: rows whose SG shipping is still to come.
-  function receipt(entries, total, toConfirm, later) {
+  function receipt(entries, total, toConfirm, later, mine) {
     const laterHtml = !later.length ? "" : `<div class="rc-later"><b>Coming later</b>
       SG shipping (2nd payment) for ${later.map((r) => esc(r.item)).join(", ")}, once it's worked out.</div>`;
+    const stageOf = (r) => r.stage.toUpperCase().trim();
+    // Paid, but still on the way or waiting at DX's: nothing to pay, just a reminder.
+    const owedRows = new Set(entries.map((e) => e.r));
+    const paidWaiting = mine.filter((r) => stageOf(r) && stageOf(r) !== "COLLECTED" && !owedRows.has(r)
+      && ["PAID", "DEDUCTED"].includes(r.pay.toUpperCase().trim()));
+    const paidHtml = !paidWaiting.length ? "" : `
+      <div class="rc-group paidwait">
+        <div class="rc-head"><span>Paid · not collected yet</span><span class="rc-hint">nothing to pay</span></div>
+        ${paidWaiting.map((r) => {
+          const q = num(r.qty), st = stageOf(r);
+          const bits = [q != null ? "×" + q : "", STAGE_SHORT[st] || r.stage].filter(Boolean);
+          return `<div class="rc-line${st === "READY FOR COLLECTION" ? " rc-ready" : ""}">
+            <div class="rc-name">${esc(r.item)}<div class="rc-meta">${esc(bits.join(" · "))}</div></div>
+            <div class="rc-amt rc-paid">paid ✓</div></div>`;
+        }).join("")}
+      </div>`;
     if (!entries.length) {
       return `<section data-sec="unpaid" data-only="1" class="receipt">
         <div class="sec-head"><h2>Unpaid</h2><span class="n">0</span></div>
         <p class="empty">${toConfirm ? "Nothing marked as unpaid yet. Some amounts are still being confirmed by DX."
                          : later.length ? "Nothing to pay right now." : "Nothing unpaid. You're all settled, thank you!"}</p>
-        ${laterHtml}</section>`;
+        ${paidHtml}${laterHtml}</section>`;
     }
     // One line per item: its 1st and 2nd payment are listed together under it.
     const byItem = (list) => {
@@ -727,14 +749,23 @@ const PAYNOW_QR_URL  = "pn_qr.jpg";           // image file next to index.html
         ${list.map(line).join("")}
         <div class="rc-sub"><span>Subtotal</span><b>${sgd(sum(list))}</b></div>
       </div>`;
+    // Split what's owed by whether the friend already has the item.
+    const collectedOwe = toPay.filter((l) => stageOf(l.r) === "COLLECTED");
+    const waitingOwe = toPay.filter((l) => stageOf(l.r) && stageOf(l.r) !== "COLLECTED");
+    const otherOwe = toPay.filter((l) => !stageOf(l.r));
+    const owedGroups = [collectedOwe, waitingOwe, otherOwe].filter((g) => g.length);
+    const n = (list) => `${list.length} item${list.length === 1 ? "" : "s"}`;
     let html = `<section data-sec="unpaid" data-only="1" class="receipt">
       <div class="sec-head"><h2>Unpaid</h2><span class="n">${toPay.length + credits.length}</span></div>`;
-    html += group("You owe DX", `${toPay.length} item${toPay.length === 1 ? "" : "s"}`, toPay, "owe");
+    html += group("Collected · not paid yet", `${n(collectedOwe)} · you already have these`, collectedOwe, "owe");
+    html += group("Not collected yet · not paid", `${n(waitingOwe)} · pay before or when you collect`, waitingOwe, "owe-wait");
+    html += group("Other charges", n(otherOwe), otherOwe, "owe");
     html += group("DX owes you", "taken off your total", credits, "credit");
-    if (credits.length && toPay.length) {
-      html += `<div class="rc-calc">${sgd(sum(toPay))} <span>−</span> ${sgd(Math.abs(sum(credits)))} <span>=</span> ${sgd(total)}</div>`;
+    if (owedGroups.length + (credits.length ? 1 : 0) > 1) {
+      html += `<div class="rc-calc">${owedGroups.map((g) => sgd(sum(g))).join(" <span>+</span> ")}${credits.length
+        ? ` <span>−</span> ${sgd(Math.abs(sum(credits)))}` : ""} <span>=</span> ${sgd(total)}</div>`;
     }
-    html += `<div class="sec-total"><span>Still to pay</span><b>${sgd(total)}</b></div>${laterHtml}</section>`;
+    html += `<div class="sec-total"><span>Still to pay</span><b>${sgd(total)}</b></div>${paidHtml}${laterHtml}</section>`;
     return html;
   }
 
@@ -803,7 +834,7 @@ const PAYNOW_QR_URL  = "pn_qr.jpg";           // image file next to index.html
     html += section("way", "On the way", onTheWay, true, "Nothing on the way right now.");
     html += section("done", "Collected", delivered, true, "Nothing collected yet.");
     if (adjust.length) html += section("adj", "Credits & adjustments", adjust, false, "");
-    html += receipt(entries, owe, toConfirm, later);
+    html += receipt(entries, owe, toConfirm, later, mine);
 
     result.innerHTML = html;
     const applyFilter = (f) => {
